@@ -1,50 +1,31 @@
-const express = require('express');
-const http = require('http');
-const { Server } = require('socket.io');
+const { Server } = require("socket.io");
+const http = require("http");
+const server = http.createServer();
+const io = new Server(server, { cors: { origin: "*" } });
 
-const app = express();
-const server = http.createServer(app);
-const io = new Server(server, {
-    cors: { origin: "*" } // Permite que seu client conecte de qualquer lugar
-});
+const players = new Map();
 
-// Aqui ficam armazenados apenas os players que estão ONLINE agora
-// Chave: ID do Socket | Valor: { nick, icone }
-const playersOnline = new Map();
-
-io.on('connection', (socket) => {
-    
-    // 1. O Client envia isso automaticamente ao abrir o jogo
-    socket.on('join_client', (data) => {
-        // data.nick vem do sistema do jogo automaticamente
-        const playerInfo = {
-            nick: data.nick,
-            // Aqui você define o ícone padrão para TODOS que usarem seu client
-            icone: "⚡" 
-        };
-
-        // Adiciona na lista de online
-        playersOnline.set(socket.id, playerInfo);
-
-        // Envia a lista atualizada para TODO MUNDO
-        // Assim todos veem quem é usuário do client
-        io.emit('update_players', Array.from(playersOnline.values()));
-        console.log(`[+] ${data.nick} entrou usando o Client.`);
+io.on("connection", (socket) => {
+    // Suporte para o seu Client Java (Texto Puro)
+    socket.on("message", (data) => {
+        if (data.startsWith("join_client:")) {
+            const parts = data.split(":");
+            const name = parts[1];
+            const uuid = parts[2];
+            
+            players.set(socket.id, uuid);
+            // Avisa todo mundo para adicionar esse UUID
+            io.emit("message", "ADD:" + uuid);
+        }
     });
 
-    // 2. Quando o player fecha o jogo ou o client
-    socket.on('disconnect', () => {
-        const player = playersOnline.get(socket.id);
-        if (player) {
-            playersOnline.delete(socket.id);
-            // Atualiza a lista para os outros players removerem o ícone
-            io.emit('update_players', Array.from(playersOnline.values()));
-            console.log(`[-] ${player.nick} saiu.`);
+    socket.on("disconnect", () => {
+        const uuid = players.get(socket.id);
+        if (uuid) {
+            io.emit("message", "REMOVE:" + uuid);
+            players.delete(socket.id);
         }
     });
 });
 
-const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => {
-    console.log(`Servidor rodando na porta ${PORT}`);
-});
+server.listen(process.env.PORT || 3000);
